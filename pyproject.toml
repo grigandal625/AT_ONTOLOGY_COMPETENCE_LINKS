@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "at-ontology-competence-links"
-version = "0.1.0"
+version = "0.1.1"
 description = "Component for selecting competencies for course/discipline ontology elements"
 authors = ["grigandal625"]
 readme = "README.md"
