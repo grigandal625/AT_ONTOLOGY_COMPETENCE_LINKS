@@ -56,7 +56,7 @@ CLI-флаги: `--server-host`, `--server-port`, RabbitMQ `--url`, `--host`, `-
 При старте `python -m at_ontology_competence_links` выполняются:
 1. миграции `default` (`migrate --database=default`), `ontology` (`--database=ontology`) и настроек `course_structure` в `structure` (идемпотентно, как в `F_q`/`F_k`);
 2. загрузка отсутствующих стандартных моделей онтологий (`normative-types`, `applied-course-discipline-types-v20_12_2026`) из пакета `at-ontology`;
-3. создание временного суперпользователя `admin` / `1=qpALzm` в служебной БД `default`, если его нет;
+3. создание суперпользователя Django по `DJANGO_SUPERUSER_*` (`createsuperuser --no-input`); если переменные не заданы — fallback-создание временного суперпользователя `admin` / `1=qpALzm` в служебной БД `default`, если его нет;
 4. запуск ASGI-сервера с lifespan-компонентом `at_queue` `ATOntologyCompetenceLinks` (компонент кладётся в `scope["components"]`).
 
 В production миграции общей `ontology`-БД и БД `structure` должны применяться контролируемо (например, однократно при развёртывании). Схема `course_structure` в `structure` обычно создаётся `F_s`. Пакет `at-ontology-competencies` подключается git-зависимостью Poetry (`at-ontology-competencies = {git = ..., rev = "master"}`); при локальной разработке для неполикейной ревизии допустима временная editable-установка без изменения `pyproject.toml`.
