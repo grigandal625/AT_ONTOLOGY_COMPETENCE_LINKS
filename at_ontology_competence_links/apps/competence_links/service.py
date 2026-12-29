@@ -12,6 +12,10 @@ from at_ontology.apps.ontology.models import Ontology
 from at_ontology.apps.ontology.models import Relationship
 from at_ontology.apps.ontology.models import RelationshipPropertyAssignment
 from at_ontology.apps.ontology.models import Vertex
+from at_ontology.apps.ontology_model.family import (
+    find_relationship_type_in_family,
+)
+from at_ontology.apps.ontology_model.family import find_vertex_type_in_family
 from at_ontology.apps.ontology_model.models import OntologyModel
 from at_ontology.apps.ontology_model.models import RelationshipType
 from at_ontology.apps.ontology_model.models import RelationshipTypePropertyDefinition
@@ -143,6 +147,19 @@ def _element_type_names(settings: dict) -> set[str]:
     }
 
 
+async def _resolve_element_type_ids(
+    ontology_model: OntologyModel, settings: dict
+) -> set:
+    type_ids = set()
+    for type_name in _element_type_names(settings):
+        vertex_type = await find_vertex_type_in_family(
+            ontology_model.id, type_name
+        )
+        if vertex_type is not None:
+            type_ids.add(vertex_type.id)
+    return type_ids
+
+
 async def _find_relationship_property_definition(relationship_type: RelationshipType, field_name: str):
     visited = set()
     current = relationship_type
@@ -170,12 +187,13 @@ async def _resolve_ontology_context(
     ontology_model = await _get_course_model(ontology)
     settings = await get_effective_settings(ontology_model.name)
     link_type_name = settings["competence_to_element_relationship_type_name"]
-    link_type = await RelationshipType.objects.filter(
-        ontology_model=ontology_model, name=link_type_name
-    ).afirst()
+    link_type = await find_relationship_type_in_family(
+        ontology_model.id, link_type_name
+    )
     if link_type is None:
         raise Conflict(
-            f"В модели онтологии отсутствует тип связи компетенций с элементами: {link_type_name}"
+            "В модели онтологии или её импортах отсутствует тип связи "
+            f"компетенций с элементами: {link_type_name}"
         )
     weight_field_name = settings["competence_to_element_weight_field_name"]
     weight_definition = await _find_relationship_property_definition(link_type, weight_field_name)
@@ -196,12 +214,12 @@ async def _get_element_vertex(
     ontology: Ontology, ontology_model: OntologyModel, settings: dict, element_id
 ) -> Vertex:
     looked_up_id = _parse_uuid_or_not_found(element_id, "Элемент не найден")
+    type_ids = await _resolve_element_type_ids(ontology_model, settings)
     element = (
         await Vertex.objects.filter(
             pk=looked_up_id,
             ontology=ontology,
-            type__ontology_model=ontology_model,
-            type__name__in=_element_type_names(settings),
+            type_id__in=type_ids,
         )
         .select_related("type", "type__ontology_model", "ontology")
         .afirst()
@@ -235,12 +253,13 @@ async def resolve_competence(
     ontology: Ontology, ontology_model: OntologyModel, settings: dict, competence_id
 ) -> Vertex:
     competence_type_name = settings["competence_type_name"]
-    competence_type = await VertexType.objects.filter(
-        ontology_model=ontology_model, name=competence_type_name
-    ).afirst()
+    competence_type = await find_vertex_type_in_family(
+        ontology_model.id, competence_type_name
+    )
     if competence_type is None:
         raise Conflict(
-            f"В модели онтологии отсутствует тип вершины компетенции: {competence_type_name}"
+            "В модели онтологии или её импортах отсутствует тип вершины "
+            f"компетенции: {competence_type_name}"
         )
     looked_up_id = _parse_uuid_or_not_found(competence_id, "Компетенция не найдена")
     competence = (
@@ -303,13 +322,19 @@ async def _load_weight_map(relationships, weight_definition) -> dict:
 
 
 async def _list_relationships(ctx: OntologyContext, *, element: Vertex | None = None) -> list[dict]:
+    competence_type = await find_vertex_type_in_family(
+        ctx.ontology_model.id, ctx.settings["competence_type_name"]
+    )
+    if competence_type is None:
+        return []
+    element_type_ids = await _resolve_element_type_ids(
+        ctx.ontology_model, ctx.settings
+    )
     queryset = Relationship.objects.filter(
         ontology=ctx.ontology,
         type=ctx.link_type,
-        source__type__ontology_model=ctx.ontology_model,
-        source__type__name=ctx.settings["competence_type_name"],
-        target__type__ontology_model=ctx.ontology_model,
-        target__type__name__in=_element_type_names(ctx.settings),
+        source__type_id=competence_type.id,
+        target__type_id__in=element_type_ids,
     )
     if element is not None:
         queryset = queryset.filter(target=element)
